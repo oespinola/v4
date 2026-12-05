@@ -9,7 +9,7 @@ import { Store } from './adapters/store.ts';
 import { WhatsAppSource } from './adapters/whatsapp.ts';
 import { startApp, type AppFactories } from './app.ts';
 import { loadDotEnv } from './config.ts';
-import { handleCrashes } from './crash.ts';
+import { closeWithin, guardConsole, handleCrashes } from './crash.ts';
 
 /** El log de la app, para registrar una caída (FR-077); se abre dentro de startApp. */
 let openedStore: Store | null = null;
@@ -39,7 +39,12 @@ const factories: AppFactories = {
     }),
 };
 
+// Si la terminal se cierra, escribir en consola no debe volverse una caída (ni un bucle de caídas).
+guardConsole([process.stdout, process.stderr]);
+
 const log = (line: string) => console.log(`[${new Date().toISOString()}] ${line}`);
+/** Plazo del cierre ordenado: si se cuelga, se sale igual para que el supervisor relance. */
+const SHUTDOWN_TIMEOUT_MS = 60_000;
 let stopApp: (() => Promise<void>) | null = null;
 let stopping = false;
 
@@ -49,7 +54,14 @@ async function fatal(code: number): Promise<void> {
   if (stopping) return;
   stopping = true;
   log('Cerrando…');
-  await stopApp?.().catch((e: unknown) => log(`Error al cerrar: ${String(e)}`));
+  const stop = stopApp;
+  const result = await closeWithin(
+    async () => {
+      await stop?.().catch((e: unknown) => log(`Error al cerrar: ${String(e)}`));
+    },
+    SHUTDOWN_TIMEOUT_MS,
+  );
+  if (result === 'vencido') log(`El cierre no terminó en ${SHUTDOWN_TIMEOUT_MS / 1000} s; se sale igual.`);
   process.exit(code);
 }
 

@@ -7,8 +7,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { cleanupChromium, systemCleanupDeps } from '../src/chromium-lock.ts';
+import { guardConsole } from '../src/crash.ts';
 import { loadDotEnv } from '../src/config.ts';
 import { appendCriticalLog, supervise, type AppExit } from '../src/supervisor.ts';
+
+// Con la terminal cerrada, escribir en consola da "write EIO": sin esto el supervisor se caería
+// y nadie relanzaría la app.
+guardConsole([process.stdout, process.stderr]);
 
 // SIGNALBRIDGE_DATA_DIR puede venir del .env: el supervisor lo necesita para el log (FR-074).
 loadDotEnv();

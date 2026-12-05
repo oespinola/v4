@@ -24,20 +24,36 @@ export function describeCrash(err: unknown): string {
   return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
 }
 
+/** Cuántas caídas más se registran durante el cierre; las siguientes se descartan para que una
+ *  falla que se repite (la terminal cerrada tira "write EIO" en cada línea) no llene el log. */
+export const MAX_RECORDS_WHILE_CLOSING = 20;
+
 /**
  * Escucha las caídas del proceso y devuelve la misma reacción para las del arranque. La primera
- * cierra; las que llegan durante el cierre solo se muestran y se registran (un segundo cierre
- * cortaría el primero a mitad, con Chromium abierto).
+ * cierra; las que llegan durante el cierre solo se muestran y se registran, hasta
+ * MAX_RECORDS_WHILE_CLOSING (un segundo cierre cortaría el primero a mitad, con Chromium abierto).
+ * Si la consola falla al mostrar la caída, se sigue igual: un error ahí volvería a entrar como
+ * uncaughtException y armaría un bucle.
  */
 export function handleCrashes(proc: CrashSource, opts: CrashOptions): (origin: CrashOrigin, err: unknown) => void {
   let crashed = false;
+  let recordedWhileClosing = 0;
+  const show = (line: string, err: unknown) => {
+    try {
+      opts.log(line, err);
+    } catch {
+      // Sin consola no hay dónde avisar; el registro en el log sigue.
+    }
+  };
   const crash = (origin: CrashOrigin, err: unknown) => {
+    if (crashed && recordedWhileClosing >= MAX_RECORDS_WHILE_CLOSING) return;
+    if (crashed) recordedWhileClosing++;
     const error = describeCrash(err);
-    opts.log(`Caída (${origin}): ${error}`, err);
+    show(`Caída (${origin}): ${error}`, err);
     try {
       opts.record(`${origin}: ${error}`);
     } catch (recordErr) {
-      opts.log(`No se pudo registrar la caída en el log: ${describeCrash(recordErr)}`, recordErr);
+      show(`No se pudo registrar la caída en el log: ${describeCrash(recordErr)}`, recordErr);
     }
     if (crashed) return;
     crashed = true;
@@ -48,8 +64,33 @@ export function handleCrashes(proc: CrashSource, opts: CrashOptions): (origin: C
   return crash;
 }
 
-export const MAX_RECORDS_WHILE_CLOSING = 20;
-export function guardConsole(_streams: Array<{ on(event: 'error', listener: (err: unknown) => void): unknown }>): void {}
-export function closeWithin(_stop: () => Promise<void>, _ms: number): Promise<'cerrado' | 'vencido'> {
-  return Promise.resolve(undefined as never);
+/** Un stream de consola (process.stdout, process.stderr). */
+export interface ConsoleStream {
+  on(event: 'error', listener: (err: unknown) => void): unknown;
+}
+
+/**
+ * Si la terminal se cierra (WSL, SSH, ventana cerrada), escribir en stdout/stderr da "write EIO"
+ * o EPIPE como evento 'error'; sin quien lo escuche, Node lo convierte en uncaughtException. No hay
+ * a dónde mostrar nada, así que se ignora: el log JSONL sigue siendo el registro.
+ */
+export function guardConsole(streams: ConsoleStream[]): void {
+  for (const stream of streams) stream.on('error', () => {});
+}
+
+/**
+ * Espera el cierre ordenado como mucho `ms`. 'vencido' si se colgó (el que llama sale igual, para
+ * que el supervisor relance); un cierre que falla cuenta como terminado.
+ */
+export function closeWithin(stop: () => Promise<void>, ms: number): Promise<'cerrado' | 'vencido'> {
+  return new Promise((resolve) => {
+    // Sin unref: si el loop quedara vacío, Node saldría con 0 y el supervisor no relanzaría.
+    const timer = setTimeout(() => resolve('vencido'), ms);
+    stop()
+      .catch(() => {})
+      .then(() => {
+        clearTimeout(timer);
+        resolve('cerrado');
+      });
+  });
 }

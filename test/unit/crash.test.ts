@@ -63,14 +63,14 @@ describe('caída del proceso (FR-077, AC-97)', () => {
 
   // La terminal se cerró: cada console.log tira "write EIO", que volvía a entrar como
   // uncaughtException y llenaba el log a ~1000 líneas por segundo sin cerrar nunca.
-  it.fails('si la consola falla, igual se registra y se cierra sin propagar el error', () => {
+  it('si la consola falla, igual se registra y se cierra sin propagar el error', () => {
     const { proc, got } = setup({ logFails: true });
     expect(() => proc.emit('uncaughtException', new Error('write EIO'))).not.toThrow();
     expect(got.records).toEqual(['uncaughtException: Error: write EIO']);
     expect(got.exits).toEqual([1]);
   });
 
-  it.fails('durante el cierre registra un número acotado de caídas', () => {
+  it('durante el cierre registra un número acotado de caídas', () => {
     const { proc, got } = setup();
     for (let i = 0; i < 1000; i++) proc.emit('uncaughtException', new Error('write EIO'));
     expect(got.records).toHaveLength(1 + MAX_RECORDS_WHILE_CLOSING);
@@ -79,7 +79,7 @@ describe('caída del proceso (FR-077, AC-97)', () => {
 });
 
 describe('consola sin terminal', () => {
-  it.fails('un error de escritura en stdout/stderr no se vuelve una excepción sin capturar', () => {
+  it('un error de escritura en stdout/stderr no se vuelve una excepción sin capturar', () => {
     const stdout = new EventEmitter();
     const stderr = new EventEmitter();
     guardConsole([stdout, stderr]);
@@ -90,7 +90,7 @@ describe('consola sin terminal', () => {
 });
 
 describe('cierre con plazo', () => {
-  it.fails('si el cierre se cuelga, vence a los ms indicados', async () => {
+  it('si el cierre se cuelga, vence a los ms indicados', async () => {
     vi.useFakeTimers();
     try {
       const result = closeWithin(() => new Promise<void>(() => {}), 60_000);
@@ -101,11 +101,11 @@ describe('cierre con plazo', () => {
     }
   });
 
-  it.fails('si el cierre termina a tiempo, informa "cerrado"', async () => {
+  it('si el cierre termina a tiempo, informa "cerrado"', async () => {
     await expect(closeWithin(async () => {}, 60_000)).resolves.toBe('cerrado');
   });
 
-  it.fails('un cierre que falla cuenta como terminado', async () => {
+  it('un cierre que falla cuenta como terminado', async () => {
     await expect(closeWithin(() => Promise.reject(new Error('x')), 60_000)).resolves.toBe('cerrado');
   });
 });
