@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it } from 'vitest';
-import { handleCrashes } from '../../src/crash.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { closeWithin, guardConsole, handleCrashes, MAX_RECORDS_WHILE_CLOSING } from '../../src/crash.ts';
 
-function setup(opts: { recordFails?: boolean } = {}) {
+function setup(opts: { recordFails?: boolean; logFails?: boolean } = {}) {
   const proc = new EventEmitter();
   const got = { records: [] as string[], logs: [] as string[], exits: [] as number[] };
   const crash = handleCrashes(proc, {
@@ -10,7 +10,10 @@ function setup(opts: { recordFails?: boolean } = {}) {
       if (opts.recordFails) throw new Error('disco lleno');
       got.records.push(detail);
     },
-    log: (line) => got.logs.push(line),
+    log: (line) => {
+      if (opts.logFails) throw Object.assign(new Error('write EIO'), { code: 'EIO' });
+      got.logs.push(line);
+    },
     shutdown: (code) => got.exits.push(code),
   });
   return { proc, crash, got };
@@ -56,5 +59,53 @@ describe('caída del proceso (FR-077, AC-97)', () => {
     proc.emit('unhandledRejection', ENOENT);
     expect(got.logs).toContain('No se pudo registrar la caída en el log: Error: disco lleno');
     expect(got.exits).toEqual([1]);
+  });
+
+  // La terminal se cerró: cada console.log tira "write EIO", que volvía a entrar como
+  // uncaughtException y llenaba el log a ~1000 líneas por segundo sin cerrar nunca.
+  it.fails('si la consola falla, igual se registra y se cierra sin propagar el error', () => {
+    const { proc, got } = setup({ logFails: true });
+    expect(() => proc.emit('uncaughtException', new Error('write EIO'))).not.toThrow();
+    expect(got.records).toEqual(['uncaughtException: Error: write EIO']);
+    expect(got.exits).toEqual([1]);
+  });
+
+  it.fails('durante el cierre registra un número acotado de caídas', () => {
+    const { proc, got } = setup();
+    for (let i = 0; i < 1000; i++) proc.emit('uncaughtException', new Error('write EIO'));
+    expect(got.records).toHaveLength(1 + MAX_RECORDS_WHILE_CLOSING);
+    expect(got.exits).toEqual([1]);
+  });
+});
+
+describe('consola sin terminal', () => {
+  it.fails('un error de escritura en stdout/stderr no se vuelve una excepción sin capturar', () => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    guardConsole([stdout, stderr]);
+    const eio = Object.assign(new Error('write EIO'), { code: 'EIO' });
+    expect(() => stdout.emit('error', eio)).not.toThrow();
+    expect(() => stderr.emit('error', eio)).not.toThrow();
+  });
+});
+
+describe('cierre con plazo', () => {
+  it.fails('si el cierre se cuelga, vence a los ms indicados', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = closeWithin(() => new Promise<void>(() => {}), 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(result).resolves.toBe('vencido');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.fails('si el cierre termina a tiempo, informa "cerrado"', async () => {
+    await expect(closeWithin(async () => {}, 60_000)).resolves.toBe('cerrado');
+  });
+
+  it.fails('un cierre que falla cuenta como terminado', async () => {
+    await expect(closeWithin(() => Promise.reject(new Error('x')), 60_000)).resolves.toBe('cerrado');
   });
 });

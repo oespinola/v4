@@ -47,3 +47,9 @@ export function handleCrashes(proc: CrashSource, opts: CrashOptions): (origin: C
   proc.on('uncaughtException', (err) => crash('uncaughtException', err));
   return crash;
 }
+
+export const MAX_RECORDS_WHILE_CLOSING = 20;
+export function guardConsole(_streams: Array<{ on(event: 'error', listener: (err: unknown) => void): unknown }>): void {}
+export function closeWithin(_stop: () => Promise<void>, _ms: number): Promise<'cerrado' | 'vencido'> {
+  return Promise.resolve(undefined as never);
+}
