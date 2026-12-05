@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { closeWithin, guardConsole, handleCrashes, MAX_RECORDS_WHILE_CLOSING } from '../../src/crash.ts';
+import { closeWithin, guardConsole, handleCrashes, handleStopSignals, MAX_RECORDS_WHILE_CLOSING } from '../../src/crash.ts';
 
 function setup(opts: { recordFails?: boolean; logFails?: boolean } = {}) {
   const proc = new EventEmitter();
@@ -107,5 +107,17 @@ describe('cierre con plazo', () => {
 
   it('un cierre que falla cuenta como terminado', async () => {
     await expect(closeWithin(() => Promise.reject(new Error('x')), 60_000)).resolves.toBe('cerrado');
+  });
+});
+
+describe('señales de parada', () => {
+  // SIGHUP llega cuando se cierra la terminal: sin manejarlo, Node sale de golpe sin guardar la
+  // sesión de WhatsApp ni cerrar Chromium.
+  it.fails.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('%s cierra en orden con código 0', (signal) => {
+    const proc = new EventEmitter();
+    const exits: number[] = [];
+    handleStopSignals(proc, (code) => exits.push(code));
+    proc.emit(signal);
+    expect(exits).toEqual([0]);
   });
 });

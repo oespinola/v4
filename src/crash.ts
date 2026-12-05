@@ -94,3 +94,8 @@ export function closeWithin(stop: () => Promise<void>, ms: number): Promise<'cer
       });
   });
 }
+
+export function handleStopSignals(
+  _proc: { on(event: 'SIGINT' | 'SIGTERM' | 'SIGHUP', listener: () => void): unknown },
+  _stop: (code: number) => unknown,
+): void {}
