@@ -113,7 +113,7 @@ describe('cierre con plazo', () => {
 describe('señales de parada', () => {
   // SIGHUP llega cuando se cierra la terminal: sin manejarlo, Node sale de golpe sin guardar la
   // sesión de WhatsApp ni cerrar Chromium.
-  it.fails.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('%s cierra en orden con código 0', (signal) => {
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('%s cierra en orden con código 0', (signal) => {
     const proc = new EventEmitter();
     const exits: number[] = [];
     handleStopSignals(proc, (code) => exits.push(code));

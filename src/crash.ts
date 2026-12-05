@@ -95,7 +95,15 @@ export function closeWithin(stop: () => Promise<void>, ms: number): Promise<'cer
   });
 }
 
+/** Señales con las que el operador (o el sistema) pide parar. SIGHUP llega al cerrar la terminal:
+ *  sin manejarlo, Node sale de golpe sin guardar la sesión de WhatsApp ni cerrar Chromium. */
+export const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+export type StopSignal = (typeof STOP_SIGNALS)[number];
+
+/** Cada señal de parada cierra en orden con código 0: el supervisor no relanza (FR-055, FR-056). */
 export function handleStopSignals(
-  _proc: { on(event: 'SIGINT' | 'SIGTERM' | 'SIGHUP', listener: () => void): unknown },
-  _stop: (code: number) => unknown,
-): void {}
+  proc: { on(event: StopSignal, listener: () => void): unknown },
+  stop: (code: number) => unknown,
+): void {
+  for (const signal of STOP_SIGNALS) proc.on(signal, () => void stop(0));
+}

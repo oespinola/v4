@@ -9,7 +9,7 @@ import { Store } from './adapters/store.ts';
 import { WhatsAppSource } from './adapters/whatsapp.ts';
 import { startApp, type AppFactories } from './app.ts';
 import { loadDotEnv } from './config.ts';
-import { closeWithin, guardConsole, handleCrashes } from './crash.ts';
+import { closeWithin, guardConsole, handleCrashes, handleStopSignals } from './crash.ts';
 
 /** El log de la app, para registrar una caída (FR-077); se abre dentro de startApp. */
 let openedStore: Store | null = null;
@@ -79,8 +79,7 @@ const crash = handleCrashes(process, {
 
 async function main(): Promise<void> {
   loadDotEnv();
-  process.on('SIGINT', () => void fatal(0));
-  process.on('SIGTERM', () => void fatal(0));
+  handleStopSignals(process, fatal);
 
   const started = await startApp(process.env, factories, log, (stop) => (stopApp = stop));
   if (!started.ok) process.exit(started.exitCode);
